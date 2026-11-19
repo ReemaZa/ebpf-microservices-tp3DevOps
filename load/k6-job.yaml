@@ -1,0 +1,29 @@
+# Job k6 exécuté DANS le cluster (pas de port-forward => pas de goulot d'étranglement côté poste).
+# Rendu par scripts/run-k6.sh via envsubst (MODE, RATE, DURATION).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k6
+  namespace: load
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: k6
+          image: grafana/k6:latest
+          args: ["run", "/scripts/k6-order.js"]
+          env:
+            - {name: MODE, value: "${MODE}"}
+            - {name: RATE, value: "${RATE}"}
+            - {name: DURATION, value: "${DURATION}"}
+          resources:
+            requests: {cpu: 200m, memory: 256Mi}
+          volumeMounts:
+            - {name: script, mountPath: /scripts}
+      volumes:
+        - name: script
+          configMap:
+            name: k6-script

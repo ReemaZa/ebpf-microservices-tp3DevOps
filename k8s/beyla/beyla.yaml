@@ -1,0 +1,122 @@
+# Grafana Beyla en DaemonSet : 1 pod par noeud, qui observe TOUS les processus du noeud
+# (grâce à hostPID) et n'instrumente que ceux du namespace perf-lab (voir ConfigMap).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: beyla-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: beyla
+  namespace: beyla-system
+---
+# Beyla lit l'API Kubernetes (lecture seule) pour traduire "PID 4242" en "pod order-api-xxx / deployment order-api".
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: beyla
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "nodes", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets", "deployments", "daemonsets", "statefulsets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: beyla
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: beyla
+subjects:
+  - kind: ServiceAccount
+    name: beyla
+    namespace: beyla-system
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: beyla-config
+  namespace: beyla-system
+data:
+  beyla-config.yml: |
+    log_level: INFO
+    discovery:
+      instrument:
+        - k8s_namespace: perf-lab        # on ne cible QUE nos microservices
+    attributes:
+      kubernetes:
+        enable: true                     # ajoute k8s_namespace_name, k8s_pod_name, service_name = nom du Deployment...
+    prometheus_export:
+      port: 9090
+      path: /metrics
+      buckets:
+        # Buckets plus fins que ceux par défaut, autour de 15-30 ms et 600 ms,
+        # pour que histogram_quantile() soit précis dans nos scénarios.
+        duration_histogram: [0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1, 1.5, 2, 3, 5, 10]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: beyla
+  namespace: beyla-system
+  labels: {app: beyla}
+spec:
+  selector:
+    matchLabels: {app: beyla}
+  template:
+    metadata:
+      labels: {app: beyla}
+    spec:
+      serviceAccountName: beyla
+      hostPID: true            # indispensable : voir les processus des AUTRES conteneurs du noeud
+      containers:
+        - name: beyla
+          image: grafana/beyla:latest     # TODO: épingler une version (ex. après `docker pull`, noter le tag/digest utilisé)
+          securityContext:
+            privileged: true              # le plus simple et le plus fiable sous kind/WSL2.
+            # Variante "moindre privilège" demandée par le sujet (à tester) : remplacer par
+            # runAsUser: 0
+            # capabilities:
+            #   add: [BPF, PERFMON, NET_ADMIN, SYS_PTRACE, DAC_READ_SEARCH, CHECKPOINT_RESTORE, SYS_RESOURCE]
+          env:
+            - {name: BEYLA_CONFIG_PATH, value: /config/beyla-config.yml}
+            - {name: BEYLA_KUBE_METADATA_ENABLE, value: "true"}
+          ports:
+            - {name: metrics, containerPort: 9090}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+      volumes:
+        - name: config
+          configMap:
+            name: beyla-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: beyla
+  namespace: beyla-system
+  labels: {app: beyla}
+spec:
+  selector: {app: beyla}
+  ports:
+    - {name: metrics, port: 9090, targetPort: metrics}
+---
+# Dit à Prometheus (via l'operator) : "scrape le Service beyla, port metrics, toutes les 15 s".
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: beyla
+  namespace: beyla-system
+  labels: {app: beyla}
+spec:
+  selector:
+    matchLabels: {app: beyla}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s

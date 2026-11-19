@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-api
+  namespace: perf-lab
+  labels: {app: order-api}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: order-api}
+  template:
+    metadata:
+      labels: {app: order-api}
+    spec:
+      containers:
+        - name: order-api
+          image: order-api:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          env:
+            - {name: PRICING_URL,      value: "http://pricing-engine.perf-lab.svc.cluster.local"}
+            - {name: INTERNAL_WORK_MS, value: "5"}
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+          readinessProbe:
+            tcpSocket: {port: 8000}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: 8000}
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-api
+  namespace: perf-lab
+spec:
+  type: ClusterIP
+  selector: {app: order-api}
+  ports:
+    - {name: http, port: 80, targetPort: 8000}

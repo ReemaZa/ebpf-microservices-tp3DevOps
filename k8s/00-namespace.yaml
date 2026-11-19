@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: perf-lab
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: load   # le générateur de charge k6 vit ICI, hors de perf-lab, pour ne pas être instrumenté par Beyla
