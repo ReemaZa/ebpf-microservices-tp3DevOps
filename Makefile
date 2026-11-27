@@ -42,7 +42,7 @@ metrics: ## Aperçu des métriques Beyla (via port-forward temporaire)
 # ---- Scénarios : on ne change QUE la configuration, jamais le code (principe DevOps) ----
 scenario-nominal: ## Régime nominal : pas d'erreur, pas de lenteur, pas de limit CPU
 	kubectl -n $(NS) set env deploy/pricing-engine ERROR_RATE=0 SLOW_RATE=0 BASE_LATENCY_MS=15 CPU_WORK_MS=1
-	kubectl -n $(NS) set resources deploy/pricing-engine --limits=cpu=0
+	kubectl -n $(NS) patch deploy/pricing-engine --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"pricing-engine","resources":{"limits":null}}]}}}}'
 	kubectl -n $(NS) rollout status deploy/pricing-engine --timeout=120s
 
 scenario-errors: ## 10 % d'erreurs HTTP 500 sur B
@@ -59,7 +59,7 @@ scenario-cpu: ## Limit CPU 100m sur B
 	kubectl -n $(NS) rollout status deploy/pricing-engine --timeout=120s
 
 scenario-cpu-off: ## Retire la limit CPU
-	kubectl -n $(NS) set resources deploy/pricing-engine --limits=cpu=0
+	kubectl -n $(NS) patch deploy/pricing-engine --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"pricing-engine","resources":{"limits":null}}]}}}}'
 	kubectl -n $(NS) rollout status deploy/pricing-engine --timeout=120s
 
 load-nominal: ## k6 : 50 RPS pendant 3 min

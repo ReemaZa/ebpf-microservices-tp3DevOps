@@ -15,7 +15,7 @@ const DURATION = __ENV.DURATION || '3m';
 // Rampe : paliers 20 -> 150 RPS (10 s de montée + 80 s de maintien par palier)
 function rampStages() {
   const stages = [];
-  for (const t of [20, 40, 60, 80, 100, 120, 150]) {
+  for (const t of [10, 20, 30, 40, 60, 80, 100, 150]) {
     stages.push({ target: t, duration: '10s' });
     stages.push({ target: t, duration: '80s' });
   }
